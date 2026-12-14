@@ -1,4 +1,4 @@
-name: Build ZWRT G7615AV5 (Lite + Full iStore)
+name: Build ZWRT G7615AV5
 
 on:
   workflow_dispatch:
