@@ -183,8 +183,6 @@ jobs:
           CONFIG_PACKAGE_ddns-scripts-services=y
           CONFIG_PACKAGE_luci-app-upnp=y
           CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
-          CONFIG_PACKAGE_luci-app-usteer=y
-          CONFIG_PACKAGE_luci-i18n-usteer-zh-cn=y
 
           # Memory & diagnostics
           CONFIG_PACKAGE_zram-swap=y
