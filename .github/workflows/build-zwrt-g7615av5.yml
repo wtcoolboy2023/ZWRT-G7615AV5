@@ -1,4 +1,4 @@
-name: Build ZWRT G7615AV5 (Lite + Full iStore)
+name: Build ZWRT G7615AV5 (Lite + Full)
 
 on:
   workflow_dispatch:
@@ -31,7 +31,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build zte_g7615av5 (Lite + Full iStore)
+    name: Build zte_g7615av5 (Lite + Full)
     runs-on: ubuntu-24.04
     timeout-minutes: 330
 
@@ -122,7 +122,7 @@ jobs:
           cp -v bin/targets/zte/zx279133/*g7615av5*squashfs-sysupgrade.bin ../release_assets/zwrt-g7615av5-lite-squashfs-sysupgrade.bin
           cp -v bin/targets/zte/zx279133/*g7615av5*.manifest ../release_assets/zwrt-g7615av5-lite.manifest
 
-      - name: Build Stage 2 - Full edition (iStore + full packages, reusing toolchain/kernel)
+      - name: Build Stage 2 - Full edition (full packages, reusing toolchain/kernel)
         run: |
           cd zwrt
 
@@ -142,7 +142,6 @@ jobs:
           cat >> feeds.conf.default <<'EOF'
           src-git store https://github.com/linkease/istore.git;main
           src-git third https://github.com/jjm2473/openwrt-third.git;main
-          src-git diskman https://github.com/jjm2473/luci-app-diskman.git;dev
           src-git linkease_nas https://github.com/linkease/nas-packages.git;master
           src-git linkease_nas_luci https://github.com/linkease/nas-packages-luci.git;main
           src-git third_party https://github.com/linkease/istore-packages.git;main
@@ -151,23 +150,42 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
+          # helloworld feed: only install ssr-plus and its helloworld-only deps,
+          # so we do not duplicate xray-core/3proxy/microsocks from the packages feed
+          echo 'src-git helloworld https://github.com/fw876/helloworld.git;dev' >> feeds.conf.default
+          ./scripts/feeds update helloworld
+          for pkg in luci-app-ssr-plus lua-neturl shadowsocksr-libev; do
+            ./scripts/feeds install -p helloworld "$pkg"
+          done
+
+          # MaoFan theme suite (repo layout is packages/*, copy into package/maofan)
+          git clone --depth 1 https://github.com/huladabang/luci-theme-maofan.git /tmp/luci-theme-maofan
+          mkdir -p package/maofan
+          cp -a /tmp/luci-theme-maofan/packages/. package/maofan/
+
+          # luci-light hard-depends on bootstrap; drop it so bootstrap is not pulled in
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("feeds/luci/collections/luci-light/Makefile")
+          s = p.read_text()
+          assert "+luci-theme-bootstrap" in s, "luci-theme-bootstrap dependency not found"
+          p.write_text("\n".join(l for l in s.splitlines() if "luci-theme-bootstrap" not in l) + "\n")
+          PY
+
           cat > .config <<'EOF'
           CONFIG_TARGET_zte=y
           CONFIG_TARGET_zte_zx279133=y
           CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615av5=y
           # CONFIG_TARGET_ROOTFS_INITRAMFS is not set
 
-          # iStoreOS core & theme (xz-utils required by luci-app-store; QuickStart omitted)
-          CONFIG_PACKAGE_xz-utils=y
-          CONFIG_PACKAGE_luci-app-store=y
-          CONFIG_PACKAGE_luci-lib-taskd=y
+          # Theme & LuCI compatibility
           CONFIG_PACKAGE_luci-theme-argon=y
           CONFIG_PACKAGE_luci-app-argon-config=y
           CONFIG_PACKAGE_luci-i18n-argon-config-zh-cn=y
-          CONFIG_PACKAGE_luci-app-diskman=y
-          CONFIG_PACKAGE_luci-i18n-diskman-zh-cn=y
-          CONFIG_PACKAGE_luci-app-samba4=y
-          CONFIG_PACKAGE_luci-i18n-samba4-zh-cn=y
+          CONFIG_PACKAGE_maofan-data=y
+          CONFIG_PACKAGE_maofan-stun=y
+          CONFIG_PACKAGE_luci-app-maofan=y
+          CONFIG_PACKAGE_luci-theme-maofan=y
           CONFIG_PACKAGE_luci-compat=y
           CONFIG_PACKAGE_luci-lib-ipkg=y
           CONFIG_PACKAGE_luci-ssl-openssl=y
@@ -175,7 +193,6 @@ jobs:
           # ZWRT built-in & router apps
           CONFIG_PACKAGE_luci-app-zte-iptv=y
           CONFIG_PACKAGE_luci-i18n-zte-iptv-zh-cn=y
-          CONFIG_PACKAGE_luci-app-prism=y
           CONFIG_PACKAGE_luci-app-flowproxy=y
           CONFIG_PACKAGE_luci-app-fwupdate=y
           CONFIG_PACKAGE_luci-app-ddns=y
@@ -183,6 +200,39 @@ jobs:
           CONFIG_PACKAGE_ddns-scripts-services=y
           CONFIG_PACKAGE_luci-app-upnp=y
           CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
+
+          # ssr-plus (helloworld feed)
+          CONFIG_PACKAGE_luci-app-ssr-plus=y
+          CONFIG_PACKAGE_luci-i18n-ssr-plus-zh-cn=y
+          CONFIG_PACKAGE_luci-app-ssr-plus_Nftables_Transparent_Proxy=y
+          CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Xray=y
+          CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_ShadowsocksR_Libev_Client=y
+          CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_GeoData=y
+
+          # Explicitly removed apps / themes
+          # CONFIG_PACKAGE_luci-app-wol is not set
+          # CONFIG_PACKAGE_luci-i18n-wol-zh-cn is not set
+          # CONFIG_PACKAGE_luci-app-cifs-mount is not set
+          # CONFIG_PACKAGE_luci-i18n-cifs-mount-zh-cn is not set
+          # CONFIG_PACKAGE_luci-app-diskman is not set
+          # CONFIG_PACKAGE_luci-i18n-diskman-zh-cn is not set
+          # CONFIG_PACKAGE_luci-app-filetransfer is not set
+          # CONFIG_PACKAGE_luci-i18n-filetransfer-zh-cn is not set
+          # CONFIG_PACKAGE_luci-app-ttyd is not set
+          # CONFIG_PACKAGE_luci-i18n-ttyd-zh-cn is not set
+          # CONFIG_PACKAGE_luci-app-usteer is not set
+          # CONFIG_PACKAGE_luci-i18n-usteer-zh-cn is not set
+          # CONFIG_PACKAGE_luci-theme-bootstrap is not set
+          # CONFIG_PACKAGE_luci-theme-design is not set
+          # CONFIG_PACKAGE_luci-app-samba4 is not set
+          # CONFIG_PACKAGE_luci-i18n-samba4-zh-cn is not set
+          # CONFIG_PACKAGE_samba4-server is not set
+          # CONFIG_PACKAGE_samba4-libs is not set
+          # CONFIG_PACKAGE_autosamba is not set
+          # CONFIG_PACKAGE_luci-app-store is not set
+          # CONFIG_PACKAGE_luci-lib-taskd is not set
+          # CONFIG_PACKAGE_taskd is not set
+          # CONFIG_PACKAGE_luci-app-prism is not set
 
           # Memory & diagnostics
           CONFIG_PACKAGE_zram-swap=y
@@ -245,10 +295,10 @@ jobs:
           ## ZWRT for ZTE ZXHN G7615AV5 (${TAG})
 
           - **上游基线**：\`fxfall/ZWRT@next\` (\`${UPSTREAM_SHA}\`: ${UPSTREAM_MSG})
-          - **构建模式**：GitHub Actions 自动跟随上游编译（Lite 精简版 + Full 高大全 iStore 版）
+          - **构建模式**：GitHub Actions 自动跟随上游编译（Lite 精简版 + Full 完整版）
 
           ### 资产清单
-          - \`zwrt-g7615av5-full-istore-squashfs-sysupgrade.bin\` — **高大全版**（含 iStore 应用商店、Argon、IPTV、Prism、FlowProxy、Diskman、Samba4、CIFS、TTYD、DDNS、UPnP、WOL、usteer、USB 存储、ZRAM）
+          - \`zwrt-g7615av5-full-istore-squashfs-sysupgrade.bin\` — **完整版 Full**（Argon + MaoFan 主题、ssr-plus (helloworld)、IPTV、FlowProxy、DDNS、UPnP、USB 存储、ZRAM；已去除 iStore/Samba4/Prism/Diskman/CIFS/FileTransfer/TTYD/WOL/usteer/Bootstrap/Design）
           - \`zwrt-g7615av5-lite-squashfs-sysupgrade.bin\` — **精简版**（纯净 ZWRT 官方默认包）
           - \`zwrt-g7615av5-transit-initramfs.itb\` — 阶段 1 过渡 / 救砖内存镜像
           - \`zteOnu-v3-windows-amd64.exe\` / \`mtd_flash_aarch64\` / \`SHA256SUMS.txt\`
@@ -258,7 +308,7 @@ jobs:
             gh release upload "${TAG}" release_assets/* --clobber
           else
             gh release create "${TAG}" release_assets/* \
-              --title "ZWRT G7615AV5 ${TAG} (Full iStore + Lite)" \
+              --title "ZWRT G7615AV5 ${TAG} (Full + Lite)" \
               --notes "${NOTES}"
           fi
 
@@ -283,7 +333,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No firmware changes to commit."
           else
-            git commit -m "chore(firmware): auto-update Lite & Full iStore from fxfall/ZWRT@${UPSTREAM_SHA} [skip ci]"
+            git commit -m "chore(firmware): auto-update Lite & Full from fxfall/ZWRT@${UPSTREAM_SHA} [skip ci]"
             git pull --rebase origin main
             git push origin HEAD:main
           fi
